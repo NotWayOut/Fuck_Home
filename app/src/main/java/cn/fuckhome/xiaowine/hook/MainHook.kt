@@ -89,7 +89,9 @@ class MainHook : XposedModule() {
         return runCatching {
             appContext.packageManager.getResourcesForApplication(appInfo)
         }.getOrElse {
-            val assetManager = AssetManager::class.java.newInstance()
+            val assetManager = AssetManager::class.java.getDeclaredConstructor()
+                .apply { isAccessible = true }
+                .newInstance()
             assetManager.javaClass.getMethod("addAssetPath", String::class.java)
                 .invoke(assetManager, appInfo.sourceDir)
             @Suppress("DEPRECATION")

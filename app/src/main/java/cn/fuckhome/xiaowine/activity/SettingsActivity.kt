@@ -19,7 +19,7 @@ import cn.fuckhome.xiaowine.config.KEY_HIDE_LAUNCHER_ICON
 import cn.fuckhome.xiaowine.config.localConfig
 import cn.fuckhome.xiaowine.ui.SettingsActions
 import cn.fuckhome.xiaowine.ui.SettingsApp
-import cn.fuckhome.xiaowine.ui.ThemeState
+import cn.fuckhome.xiaowine.utils.LogUtils
 import com.jaredrummler.ktsh.Shell
 
 class SettingsActivity : ComponentActivity() {
@@ -77,7 +77,6 @@ class SettingsActivity : ComponentActivity() {
         // 边到边显示：状态栏/导航栏透明，由界面自行处理 Insets，避免纯黑状态栏
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        ThemeState.init(localConfig(this).prefs)
         ContextCompat.registerReceiver(
             this,
             appReceiver,

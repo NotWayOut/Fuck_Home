@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf-8' ?>
+﻿<?xml version='1.0' encoding='utf-8' ?>
 <resources>
     <string name="About">About the app</string>
     <string name="AboutTips"/>
@@ -72,6 +72,7 @@
     <string name="Ok">OK</string>
     <string name="Pixel">Pixels</string>
     <string name="ReStartHome">Restart the desktop</string>
+    <string name="ReStartHomeConfirm">Restart the desktop?</string>
     <string name="Recovery">Restoring Settings</string>
     <string name="ResetModule">Resetting the module</string>
     <string name="ResetModuleDialog">Do you want to reset the module?</string>

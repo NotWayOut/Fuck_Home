@@ -126,6 +126,7 @@ fun <T> Class<*>.callStaticMethodOrNullAs(name: String, vararg args: Any?): T? =
     callStaticMethodOrNull(name, *args) as T?
 
 /** 使用匹配参数个数的声明构造函数创建实例 */
+@Suppress("UNCHECKED_CAST")
 fun <T> Class<T>.new(vararg args: Any?): T {
     val constructor = declaredConstructors.firstOrNull { it.parameterCount == args.size }
         ?: throw NoSuchMethodException("$simpleName#<init>(${args.size})")

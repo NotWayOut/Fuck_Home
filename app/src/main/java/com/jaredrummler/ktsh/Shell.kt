@@ -403,7 +403,7 @@ class Shell @Throws(NotFoundException::class) @JvmOverloads constructor(val path
              *                     the command completed execution.
              * @property elapsed   The number of milliseconds it took to execute the command.
              */
-            data class Details internal constructor(val uuid: UUID, val command: String, val startTime: Long, val endTime: Long, val elapsed: Long = endTime - startTime)
+            data class Details constructor(val uuid: UUID, val command: String, val startTime: Long, val endTime: Long, val elapsed: Long = endTime - startTime)
 
             companion object {
                 internal fun create(

@@ -1,91 +1,136 @@
 package cn.fuckhome.xiaowine.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.fuckhome.xiaowine.R
+import cn.fuckhome.xiaowine.config.KEY_DEBUG
+import cn.fuckhome.xiaowine.config.KEY_HIDE_LAUNCHER_ICON
+import cn.fuckhome.xiaowine.config.KEY_MAIN_SWITCH
+import cn.fuckhome.xiaowine.utils.ActivityUtils
+import cn.fuckhome.xiaowine.utils.BackupUtils
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/**
+ * 主页：框架状态卡 + 总开关 + 功能入口 + 模块操作（结构与 MIUINavBar 主页一致）。
+ */
 @Composable
-fun MainScreen(onNavigate: (SettingsScreen) -> Unit) {
-    Scaffold(
-        // 模块名置于左上角并放大（HyperEars / InstallerX 风格）
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.AppName),
-                    style = MiuixTheme.textStyles.title1.copy(fontSize = 30.sp),
+fun MainScreen(
+    onNavigate: (SettingsScreen) -> Unit,
+    actions: SettingsActions,
+) {
+    val context = LocalContext.current
+    val prefs = rememberSharedPreferences()
+    val resetSuccess = stringResource(R.string.ResetSuccess)
+    var masterEnabled by remember(prefs) {
+        mutableStateOf(prefs.getBoolean(KEY_MAIN_SWITCH, false))
+    }
+    var showRestartDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+
+    SettingsScaffold(
+        title = stringResource(R.string.Menu),
+        showModuleName = true,
+        overlay = {
+            if (showRestartDialog) {
+                ConfirmDialog(
+                    title = stringResource(R.string.ReStartHome),
+                    summary = stringResource(R.string.ReStartHomeConfirm),
+                    show = true,
+                    onDismiss = { showRestartDialog = false },
+                    onConfirm = { actions.onRestartHome() },
+                )
+            }
+            if (showResetDialog) {
+                ConfirmDialog(
+                    title = stringResource(R.string.ResetModuleDialog),
+                    summary = stringResource(R.string.ResetModuleDialogTips),
+                    show = true,
+                    onDismiss = { showResetDialog = false },
+                    onConfirm = {
+                        actions.onReset()
+                        ActivityUtils.showToast(context, resetSuccess)
+                    },
                 )
             }
         },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // 主页顶部：框架状态卡片
-            item {
-                FrameworkStatusCard()
-            }
-            // 第一栏：模块设置
-            item {
-                Card {
-                    ArrowPreference(
-                        title = DOT_PREFIX + stringResource(R.string.ModuleSettings),
-                        summary = stringResource(R.string.ModuleSettingsSummary),
-                        onClick = { onNavigate(SettingsScreen.ModuleSettings) },
-                    )
-                }
-            }
-            // 主要功能菜单
-            item {
-                Card {
-                    ArrowPreference(
-                        title = DOT_PREFIX + stringResource(R.string.AddInformation),
-                        onClick = { onNavigate(SettingsScreen.AddInfo) },
-                    )
-                    ArrowPreference(
-                        title = DOT_PREFIX + stringResource(R.string.AddInformationStyle),
-                        onClick = { onNavigate(SettingsScreen.Style) },
-                    )
+    ) {
+        // 主页顶部：框架状态卡片
+        item {
+            FrameworkStatusCard()
+        }
+        // 总开关
+        item {
+            Card {
+                SwitchRow(
+                    key = KEY_MAIN_SWITCH,
+                    title = stringResource(R.string.MainSwitch),
+                    onCheckedChange = { masterEnabled = it },
+                )
             }
         }
-            // 关于
-            item {
-                Card {
-                    ArrowPreference(
-                        title = DOT_PREFIX + stringResource(R.string.About),
-                        onClick = { onNavigate(SettingsScreen.About) },
-                    )
-                }
+        // 主要功能菜单（总开关关闭时不可用）
+        item {
+            Card {
+                ArrowPreference(
+                    title = stringResource(R.string.AddInformation),
+                    enabled = masterEnabled,
+                    onClick = { onNavigate(SettingsScreen.AddInfo) },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.AddInformationStyle),
+                    enabled = masterEnabled,
+                    onClick = { onNavigate(SettingsScreen.Style) },
+                )
+            }
+        }
+        // 模块操作
+        item {
+            Card {
+                SwitchRow(
+                    key = KEY_HIDE_LAUNCHER_ICON,
+                    title = stringResource(R.string.HideDeskIcon),
+                    defaultValue = false,
+                    onCheckedChange = { actions.onHideIconChange(it) },
+                )
+                SwitchRow(
+                    key = KEY_DEBUG,
+                    title = stringResource(R.string.DebugMode),
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.ReStartHome),
+                    onClick = { showRestartDialog = true },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.ResetModule),
+                    onClick = { showResetDialog = true },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.Backup),
+                    onClick = {
+                        actions.createBackupDocument(BackupUtils.backupFileName()) { uri ->
+                            BackupUtils.handleCreateDocument(context, prefs, uri)
+                        }
+                    },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.Recovery),
+                    onClick = {
+                        actions.pickDocument { uri ->
+                            BackupUtils.handleReadDocument(context, prefs, uri)
+                            actions.onRefresh()
+                        }
+                    },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.About),
+                    onClick = { onNavigate(SettingsScreen.About) },
+                )
             }
         }
     }

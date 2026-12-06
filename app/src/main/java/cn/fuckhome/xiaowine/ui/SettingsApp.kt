@@ -1,7 +1,6 @@
 package cn.fuckhome.xiaowine.ui
 
 import android.app.Activity
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -14,8 +13,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -25,14 +28,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
@@ -41,13 +44,12 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
-import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 
 /** 设置界面需要由 Activity 提供的能力 */
 data class SettingsActions(
@@ -59,19 +61,14 @@ data class SettingsActions(
     val onRefresh: () -> Unit,
 )
 
-enum class SettingsScreen { Main, ModuleSettings, AddInfo, Style, About }
-
-/** 菜单项前的圆点前缀 */
-const val DOT_PREFIX = "•  "
+enum class SettingsScreen { Main, AddInfo, Style, About }
 
 @Composable
 fun SettingsApp(actions: SettingsActions) {
-    val isDark = when (ThemeState.mode) {
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    val isDark = isSystemInDarkTheme()
+    val controller = remember(isDark) {
+        ThemeController(colorSchemeMode = ColorSchemeMode.System, isDark = isDark)
     }
-    val controller = rememberThemeController(isDark)
 
     // 状态栏图标颜色随明暗主题切换
     val view = LocalView.current
@@ -112,7 +109,7 @@ private fun AppContent(actions: SettingsActions) {
             .background(MiuixTheme.colorScheme.surface),
         targetState = screen,
         transitionSpec = {
-            if (targetState.depth > initialState.depth) {
+            if (targetState.ordinal > initialState.ordinal) {
                 (slideInHorizontally { width -> width / 3 } + fadeIn()) togetherWith
                     (slideOutHorizontally { width -> -width / 4 } + fadeOut())
             } else {
@@ -143,8 +140,7 @@ private fun AppContent(actions: SettingsActions) {
                 ),
         ) {
             when (current) {
-                SettingsScreen.Main -> MainScreen(onNavigate = { screen = it })
-                SettingsScreen.ModuleSettings -> ModuleSettingsScreen(onBack = onBack, actions = actions)
+                SettingsScreen.Main -> MainScreen(onNavigate = { screen = it }, actions = actions)
                 SettingsScreen.AddInfo -> AddInfoScreen(onBack = onBack)
                 SettingsScreen.Style -> StyleScreen(onBack = onBack, actions = actions)
                 SettingsScreen.About -> AboutScreen(onBack = onBack)
@@ -153,71 +149,11 @@ private fun AppContent(actions: SettingsActions) {
     }
 }
 
-/** 页面层级：主页为 0，其余为 1，用于判断过渡动画方向 */
-private val SettingsScreen.depth: Int
-    get() = when (this) {
-        SettingsScreen.Main -> 0
-        else -> 1
-    }
-
-@Composable
-private fun rememberThemeController(isDark: Boolean): ThemeController {
-    val context = LocalContext.current
-    return remember(
-        ThemeState.mode,
-        ThemeState.useMiuixMonet,
-        ThemeState.useDynamicColor,
-        ThemeState.seedColor,
-        ThemeState.paletteStyle,
-        ThemeState.colorSpec,
-        isDark
-    ) {
-        buildThemeController(context, isDark)
-    }
-}
-
-private fun buildThemeController(context: android.content.Context, isDark: Boolean): ThemeController {
-    val mode = ThemeState.mode
-    if (!ThemeState.useMiuixMonet) {
-        return ThemeController(
-            colorSchemeMode = when (mode) {
-                ThemeMode.SYSTEM -> ColorSchemeMode.System
-                ThemeMode.LIGHT -> ColorSchemeMode.Light
-                ThemeMode.DARK -> ColorSchemeMode.Dark
-            },
-            isDark = isDark,
-        )
-    }
-    val keyColor = if (ThemeState.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Color(context.getColor(android.R.color.system_accent1_500))
-    } else {
-        Color(ThemeState.seedColor)
-    }
-    return ThemeController(
-        colorSchemeMode = when (mode) {
-            ThemeMode.SYSTEM -> ColorSchemeMode.MonetSystem
-            ThemeMode.LIGHT -> ColorSchemeMode.MonetLight
-            ThemeMode.DARK -> ColorSchemeMode.MonetDark
-        },
-        keyColor = keyColor,
-        paletteStyle = when (ThemeState.paletteStyle) {
-            PaletteStyle.TonalSpot -> ThemePaletteStyle.TonalSpot
-            PaletteStyle.Neutral -> ThemePaletteStyle.Neutral
-            PaletteStyle.Vibrant -> ThemePaletteStyle.Vibrant
-            PaletteStyle.Expressive -> ThemePaletteStyle.Expressive
-            PaletteStyle.Rainbow -> ThemePaletteStyle.Rainbow
-            PaletteStyle.Monochrome -> ThemePaletteStyle.Monochrome
-        },
-        colorSpec = when (ThemeState.colorSpec) {
-            ColorSpec.SPEC_2021 -> ThemeColorSpec.Spec2021
-            ColorSpec.SPEC_2025 -> ThemeColorSpec.Spec2025
-        },
-        isDark = isDark,
-    )
-}
-
 /**
  * 通用页面骨架：顶部标题栏 + 可滚动内容。
+ *
+ * [showModuleName] 为 true 时左上角显示放大的模块名（HyperEars / InstallerX 风格），
+ * 否则显示带返回键的页面标题。
  *
  * [overlay] 用于放置 OverlayDialog 等弹窗组件——miuix 的弹窗依赖 Scaffold 的 popupHost，
  * 必须声明在 Scaffold 内部（即本槽位中）才能正常弹出。
@@ -226,24 +162,41 @@ private fun buildThemeController(context: android.content.Context, isDark: Boole
 fun SettingsScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
+    showModuleName: Boolean = false,
     overlay: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     Scaffold(
         topBar = {
-            SmallTopAppBar(
-                title = title,
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = stringResource(R.string.Cancel),
-                            )
+            if (showModuleName) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.AppName),
+                        style = MiuixTheme.textStyles.title1.copy(fontSize = 30.sp),
+                    )
+                }
+            } else {
+                SmallTopAppBar(
+                    title = title,
+                    navigationIcon = {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = MiuixIcons.Back,
+                                    contentDescription = stringResource(R.string.Cancel),
+                                )
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize()) {

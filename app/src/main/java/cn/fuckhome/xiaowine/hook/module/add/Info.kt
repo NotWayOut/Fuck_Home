@@ -129,19 +129,25 @@ object Info {
     }
 
     private fun createInfoViews() {
-        textViews.clear()
-        infoLayout.removeAllViews()
-        enabledKeys.forEach { key ->
-            val view = TextView(appContext).apply {
-                applyTextColor(this, null)
-                gravity = config.gravity
-                textSize = 12f
-                marqueeRepeatLimit = -1
-                isSingleLine = true
-                maxLines = 1
+        synchronized(textViews) {
+            textViews.clear()
+            infoLayout.removeAllViews()
+            enabledKeys.forEach { key ->
+                val view = TextView(appContext).apply {
+                    if (config.color.isNotEmpty()) {
+                        setTextColor(Color.parseColor(config.color))
+                    } else if (::defaultTextColors.isInitialized) {
+                        setTextColor(defaultTextColors)
+                    }
+                    gravity = config.gravity
+                    textSize = 12f
+                    marqueeRepeatLimit = -1
+                    isSingleLine = true
+                    maxLines = 1
+                }
+                infoLayout.addView(view)
+                textViews[key] = view
             }
-            infoLayout.addView(view)
-            textViews[key] = view
         }
     }
 
@@ -152,7 +158,6 @@ object Info {
             val container = findClass(RECENTS_CONTAINER)
             MainHook.instance.hook(container.findConstructor { parameterCount == 2 }).intercept { chain ->
                 chain.proceed()
-                LogUtils.i(moduleRes.getString(R.string.InitRootView))
                 val layout = LinearLayout(appContext).apply {
                     orientation = LinearLayout.VERTICAL
                     if (config.getBoolean(KEY_OPTIMIZE_ANIMATION)) visibility = View.GONE
@@ -175,7 +180,6 @@ object Info {
             val container = findClass(RECENTS_CONTAINER)
             MainHook.instance.hook(container.findMethod { name == "onFinishInflate" }).intercept { chain ->
                 chain.proceed()
-                LogUtils.i(moduleRes.getString(R.string.InitAddView))
                 val recentsContainer = chain.thisObject
                 val memoryGroup = recentsContainer.getObjectFieldAs<ViewGroup>("mTxtMemoryContainer")
                 recentsContainer.setObjectFieldIfExist("mSeparatorForMemoryInfo", View(appContext))
@@ -229,7 +233,6 @@ object Info {
             MainHook.instance.hook(container.findMethod { name == "startRecentsContainerFadeInAnim" })
                 .intercept { chain ->
                     chain.proceed()
-                    LogUtils.i(moduleRes.getString(R.string.VisibleView))
                     val params = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.WRAP_CONTENT,
                         FrameLayout.LayoutParams.WRAP_CONTENT
@@ -237,7 +240,6 @@ object Info {
                     params.topMargin = topMargin
                     params.leftMargin = leftMargin
                     infoLayout.layoutParams = params
-                    LogUtils.i(moduleRes.getString(R.string.UpdateView))
                     infoLayout.startAnimation(AlphaAnimation(0f, 1f).apply {
                         duration = 300
                         setAnimationListener(object : Animation.AnimationListener {
@@ -261,7 +263,6 @@ object Info {
             MainHook.instance.hook(container.findMethod { name == "startRecentsContainerFadeOutAnim" })
                 .intercept { chain ->
                     chain.proceed()
-                    LogUtils.i(moduleRes.getString(R.string.GoneView))
                     stopTimer()
                     if (infoLayout.visibility != View.GONE) {
                         infoLayout.startAnimation(AlphaAnimation(1f, 0f).apply {
@@ -288,7 +289,12 @@ object Info {
         timer = Timer().apply {
             schedule(object : TimerTask() {
                 override fun run() {
-                    handler.post { updateInfo() }
+                    // 内存 / 存储 / binder 采集留在后台线程，主线程只做文本应用，
+                    // 避免最近任务可见期间每秒打断桌面主线程
+                    val snapshot = runCatching { collectInfo() }.getOrNull() ?: return
+                    handler.post {
+                        runCatching { applyInfo(snapshot) }
+                    }
                 }
             }, 0, 1000L)
         }
@@ -299,65 +305,111 @@ object Info {
         timer = null
     }
 
-    private fun updateInfo() {
+    /** 单次刷新快照：[collectInfo] 在后台线程构建，[applyInfo] 在主线程消费 */
+    private class InfoSnapshot(
+        val texts: Map<String, String>,
+        val warnings: Set<String>,
+        /** 自定义字色，null 表示使用默认配色 */
+        val customColor: Int?,
+    )
+
+    private fun collectInfo(): InfoSnapshot {
+        val keys = synchronized(textViews) { ArrayList(textViews.keys) }
+        // MemoryUtils 为有状态对象（写入自身字段并 return this），必须各自实例化
         val memoryInfo = MemoryUtils().getMemoryInfo(appContext)
         val swapInfo = MemoryUtils().getPartitionInfo("SwapTotal", "SwapFree")
         val storageInfo = MemoryUtils().getStorageInfo(Environment.getExternalStorageDirectory())
         val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val cleanMode = config.getBoolean(KEY_CLEAN_MODE)
-        textViews.forEach { (key, view) ->
-            view.text = when (key) {
-                KEY_MEMORY_VIEW -> moduleRes.getString(
-                    if (cleanMode) R.string.MemoryView2 else R.string.MemoryView
-                ).format(
-                    memoryInfo.availMem.formatSize(),
-                    memoryInfo.totalMem.formatSize(),
-                    memoryInfo.percentValue
-                )
+        val warningEnabled = config.getBoolean(KEY_WARNING)
+        val colorRaw = config.color
+        val customColor = if (colorRaw.isEmpty()) null else Color.parseColor(colorRaw)
 
-                KEY_ZARM_VIEW -> moduleRes.getString(
-                    if (cleanMode) R.string.ZarmView2 else R.string.ZarmView
-                ).format(
-                    swapInfo.availMem.formatSize(),
-                    swapInfo.totalMem.formatSize(),
-                    swapInfo.percentValue
-                )
+        val texts = HashMap<String, String>(keys.size)
+        val warnings = HashSet<String>()
+        for (key in keys) {
+            val info: MemoryUtils?
+            val text: String? = when (key) {
+                KEY_MEMORY_VIEW -> {
+                    info = memoryInfo
+                    moduleRes.getString(
+                        if (cleanMode) R.string.MemoryView2 else R.string.MemoryView
+                    ).format(
+                        memoryInfo.availMem.formatSize(),
+                        memoryInfo.totalMem.formatSize(),
+                        memoryInfo.percentValue
+                    )
+                }
 
-                KEY_STORAGE_VIEW -> moduleRes.getString(
-                    if (cleanMode) R.string.StorageView2 else R.string.StorageView
-                ).format(
-                    storageInfo.availMem.formatSize(),
-                    storageInfo.totalMem.formatSize(),
-                    storageInfo.percentValue
-                )
+                KEY_ZARM_VIEW -> {
+                    info = swapInfo
+                    moduleRes.getString(
+                        if (cleanMode) R.string.ZarmView2 else R.string.ZarmView
+                    ).format(
+                        swapInfo.availMem.formatSize(),
+                        swapInfo.totalMem.formatSize(),
+                        swapInfo.percentValue
+                    )
+                }
 
-                KEY_UPTIME -> moduleRes.getString(R.string.BootTimeView).format(Uptime.get())
+                KEY_STORAGE_VIEW -> {
+                    info = storageInfo
+                    moduleRes.getString(
+                        if (cleanMode) R.string.StorageView2 else R.string.StorageView
+                    ).format(
+                        storageInfo.availMem.formatSize(),
+                        storageInfo.totalMem.formatSize(),
+                        storageInfo.percentValue
+                    )
+                }
 
-                KEY_RUNNING_APP_TOTAL -> moduleRes.getString(R.string.RunningAppTotalView)
-                    .format(activityManager.runningAppProcesses.size)
+                KEY_UPTIME -> {
+                    info = null
+                    moduleRes.getString(R.string.BootTimeView).format(Uptime.get())
+                }
 
-                KEY_RUNNING_SERVICE_TOTAL -> moduleRes.getString(R.string.RunningServiceTotalView)
-                    .format(activityManager.getRunningServices(999).size)
+                KEY_RUNNING_APP_TOTAL -> {
+                    info = null
+                    moduleRes.getString(R.string.RunningAppTotalView)
+                        .format(activityManager.runningAppProcesses.size)
+                }
 
-                else -> null
+                // API 26 起系统只返回调用者自身的服务，该统计在新系统上不再可靠（保留待上游决定去留）
+                KEY_RUNNING_SERVICE_TOTAL -> {
+                    info = null
+                    @Suppress("DEPRECATION")
+                    val serviceCount = activityManager.getRunningServices(999).size
+                    moduleRes.getString(R.string.RunningServiceTotalView).format(serviceCount)
+                }
+
+                else -> {
+                    info = null
+                    null
+                }
             }
-            applyTextColor(view, when (key) {
-                KEY_MEMORY_VIEW -> memoryInfo
-                KEY_ZARM_VIEW -> swapInfo
-                KEY_STORAGE_VIEW -> storageInfo
-                else -> null
-            })
-            view.width = view.paint.measureText(view.text.toString()).toInt() + 40
+            if (text != null) {
+                texts[key] = text
+                if (info != null && warningEnabled && info.percentValue < WARNING_THRESHOLD) {
+                    warnings.add(key)
+                }
+            }
         }
+        return InfoSnapshot(texts, warnings, customColor)
     }
 
-    private fun applyTextColor(view: TextView, info: MemoryUtils?) {
-        if (info != null && config.getBoolean(KEY_WARNING) && info.percentValue < WARNING_THRESHOLD) {
-            view.setTextColor(Color.RED)
-        } else if (config.color.isEmpty()) {
-            view.setTextColor(defaultTextColors)
-        } else {
-            view.setTextColor(Color.parseColor(config.color))
+    private fun applyInfo(snapshot: InfoSnapshot) {
+        if (!::infoLayout.isInitialized || !::defaultTextColors.isInitialized) return
+        for ((key, text) in snapshot.texts) {
+            val view = textViews[key] ?: continue
+            view.text = text
+            when {
+                key in snapshot.warnings -> view.setTextColor(Color.RED)
+                snapshot.customColor != null -> view.setTextColor(snapshot.customColor)
+                else -> view.setTextColor(defaultTextColors)
+            }
+            // 宽度未变化时不赋值，避免每秒强制 relayout
+            val newWidth = view.paint.measureText(text).toInt() + 40
+            if (view.width != newWidth) view.width = newWidth
         }
     }
 
