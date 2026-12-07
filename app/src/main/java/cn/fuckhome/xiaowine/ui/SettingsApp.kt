@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
@@ -166,22 +169,16 @@ fun SettingsScaffold(
     overlay: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
+    // 大标题折叠行为：与滚动列表共享同一个 scrollBehavior 才会产生联动
+    val scrollBehavior = if (showModuleName) MiuixScrollBehavior() else null
     Scaffold(
         topBar = {
             if (showModuleName) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.AppName),
-                        style = MiuixTheme.textStyles.title1.copy(fontSize = 30.sp),
-                    )
-                }
+                // 大标题顶栏：滚动后折叠为小标题（miuix 原生行为）
+                TopAppBar(
+                    title = stringResource(R.string.AppName),
+                    scrollBehavior = scrollBehavior,
+                )
             } else {
                 SmallTopAppBar(
                     title = title,
@@ -203,7 +200,11 @@ fun SettingsScaffold(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .navigationBarsPadding(),
+                    .navigationBarsPadding()
+                    .then(
+                        scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) }
+                            ?: Modifier
+                    ),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
